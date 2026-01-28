@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>Painel</title>
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+  {
+    "imports": {}
+  }
+  </script>
+</head>
+<body>
+  <div id="welcome" class="welcome fullscreen">
+    <div class="welcome-inner">
+      <div id="welcomeBlink" class="welcome-blink">SENHORITA THALITA</div>
+      <div class="welcome-sub">bem vinda</div>
+      <button id="enterBtn" class="enter-btn">Entrar</button>
+    </div>
+  </div>
+
+  <main id="app" class="hidden">
+    <div class="card" role="form" aria-labelledby="panel-title">
+      <h2 id="panel-title" class="title">Painel de Ban</h2>
+
+      <div id="statusBanner" class="status-banner hidden" role="status" aria-live="polite">
+        <span id="statusText"></span>
+      </div>
+
+      <div class="provider-row" role="radiogroup" aria-label="Selecionar serviço">
+        <button class="provider active" data-provider="whatsapp" aria-pressed="true">WhatsApp</button>
+        <button class="provider" data-provider="instagram" aria-pressed="false">Instagram</button>
+      </div>
+
+      <label class="input-label" for="number">Número (com + e código)</label>
+      <input id="number" inputmode="tel" autocomplete="tel" placeholder="+5511999999999" />
+
+      <div class="row">
+        <label class="checkbox">
+          <input id="unlimited" type="checkbox" />
+          Acesso ilimitado
+        </label>
+        <div id="ilimitadoBadge" class="badge hidden">ILIMITADO</div>
+      </div>
+
+      <div id="error" class="error hidden">Número inválido. Insira no formato +5511999999999</div>
+
+      <div class="actions">
+        <button id="saveBtn" class="btn primary">Salvar & Banir (Simulado)</button>
+        <button id="clearBtn" class="btn">Limpar</button>
+      </div>
+
+      <div class="saved-title">Salvos</div>
+      <ul id="savedList" class="saved-list" aria-live="polite"></ul>
+    </div>
+  </main>
+
+  <script type="module">
+  /*
+    IMPORTANT: I will NOT implement or enable any real-world spamming, banning, or
+    actions that target third-party services or people. This file consolidates the
+    existing safe simulation logic into index.html so the app runs standalone,
+    and it explicitly refuses to perform any external harmful actions.
+  */
+
+  const welcome = document.getElementById('welcome');
+  const enterBtn = document.getElementById('enterBtn');
+  const welcomeBlink = document.getElementById('welcomeBlink');
+  const appMain = document.getElementById('app');
+
+  const providers = Array.from(document.querySelectorAll('.provider'));
+  const numberInput = document.getElementById('number');
+  const unlimitedCheckbox = document.getElementById('unlimited');
+  const ilimitadoBadge = document.getElementById('ilimitadoBadge');
+  const saveBtn = document.getElementById('saveBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const errorBox = document.getElementById('error');
+  const savedList = document.getElementById('savedList');
+  const statusBanner = document.getElementById('statusBanner');
+  const statusText = document.getElementById('statusText');
+
+  const STORAGE_KEY = 'banpanel_v1_safe';
+
+  // state
+  let state = {
+    provider: 'whatsapp',
+    number: '',
+    unlimited: false,
+    saved: [],
+    user: 'thalita' // saved username per request
+  };
+
+  // WebAudio for gentle feedback
+  const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  function clickSound(){
+    try{
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(440, audioCtx.currentTime);
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      g.gain.exponentialRampToValueAtTime(0.12, audioCtx.currentTime + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.35);
+      o.start();
+      o.stop(audioCtx.currentTime + 0.36);
+    }catch(e){}
+  }
+  function successTone(){
+    try{
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(620, audioCtx.currentTime);
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      g.gain.exponentialRampToValueAtTime(0.14, audioCtx.currentTime + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.45);
+      o.start();
+      o.stop(audioCtx.currentTime + 0.5);
+    }catch(e){}
+  }
+
+  // storage
+  function load(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw) state = Object.assign(state, JSON.parse(raw));
+    }catch(e){}
+    render();
+  }
+  function saveState(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+  // render UI from state
+  function render(){
+    providers.forEach(btn=>{
+      const active = btn.dataset.provider === state.provider;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    numberInput.value = state.number || '';
+    unlimitedCheckbox.checked = !!state.unlimited;
+    ilimitadoBadge.classList.toggle('hidden', !state.unlimited);
+
+    if(state.unlimited){ startFlash(); } else { stopFlash(); }
+
+    savedList.innerHTML = '';
+    (state.saved || []).slice().reverse().forEach((item, idx)=>{
+      const li = document.createElement('li');
+      li.className = 'saved-item';
+      li.innerHTML = `
+        <div>
+          <div class="saved-number">${item.number}</div>
+          <div class="meta">${item.provider.toUpperCase()} • ${item.unlimited ? 'ILIMITADO' : 'temporário'}</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="small-btn open" data-index="${idx}">Abrir</button>
+          <button class="small-btn del" data-index="${idx}">Remover</button>
+        </div>
+      `;
+      savedList.appendChild(li);
+    });
+  }
+
+  // provider selection
+  providers.forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      clickSound();
+      providers.forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      state.provider = btn.dataset.provider;
+      saveState();
+      render();
+    });
+  });
+
+  // validation
+  function validateNumber(v){
+    if(!v) return false;
+    const m = v.trim();
+    if(!m.startsWith('+')) return false;
+    const digits = m.slice(1).replace(/\D/g,'');
+    return digits.length >= 8 && digits.length <= 15 && /^\+\d+$/.test('+'+digits);
+  }
+
+  function showError(msg){
+    errorBox.textContent = msg;
+    errorBox.classList.remove('hidden');
+    numberInput.classList.add('invalid');
+  }
+
+  function hideError(){
+    errorBox.classList.add('hidden');
+    numberInput.classList.remove('invalid');
+  }
+
+  // flashing badge
+  let flashInterval = null;
+  function startFlash(){
+    if(flashInterval) return;
+    const el = ilimitadoBadge;
+    let visible = true;
+    el.style.opacity = '1';
+    flashInterval = setInterval(()=>{
+      visible = !visible;
+      el.style.opacity = visible ? '1' : '0.15';
+    }, 600);
+  }
+  function stopFlash(){
+    if(flashInterval){ clearInterval(flashInterval); flashInterval = null; }
+    ilimitadoBadge.style.opacity = '1';
+  }
+
+  // NOTE: This app intentionally SIMULATES actions only.
+  // It DOES NOT perform real spam, ban, or external operations.
+  function simulateBan(entry){
+    state.saved = state.saved || [];
+    state.saved.push(entry);
+    if(state.saved.length > 200) state.saved = state.saved.slice(-200);
+    saveState();
+    render();
+
+    statusText.textContent = `AÇÃO SIMULADA: ${entry.provider.toUpperCase()} — ${entry.number}`;
+    statusBanner.classList.remove('hidden');
+    statusBanner.classList.add('show');
+    successTone();
+
+    setTimeout(()=>{
+      statusText.textContent = `${entry.provider.toUpperCase()} — ${entry.number} — concluído (SIMULADO)`;
+      setTimeout(()=>{
+        statusBanner.classList.remove('show');
+        statusBanner.classList.add('hide');
+        setTimeout(()=>{ statusBanner.classList.add('hidden'); statusBanner.classList.remove('hide'); }, 600);
+      }, 1400);
+    }, 900);
+  }
+
+  // actions
+  saveBtn.addEventListener('click', ()=>{
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+
+    const num = numberInput.value.trim();
+    if(!validateNumber(num)){
+      showError('Número inválido. Insira no formato +5511999999999');
+      return;
+    }
+    hideError();
+
+    const entry = {
+      provider: state.provider,
+      number: num,
+      unlimited: !!unlimitedCheckbox.checked,
+      createdAt: Date.now(),
+      user: state.user
+    };
+
+    // IMPORTANT: keep this safe — simulate only
+    simulateBan(entry);
+
+    // reset number but keep provider/unlimited
+    state.number = '';
+    saveState();
+    render();
+  });
+
+  clearBtn.addEventListener('click', ()=>{
+    numberInput.value = '';
+    state.number = '';
+    hideError();
+    saveState();
+    render();
+  });
+
+  // live input and blur validation
+  numberInput.addEventListener('input', (e)=>{
+    state.number = e.target.value;
+    saveState();
+  });
+  numberInput.addEventListener('blur', ()=>{
+    if(state.number && !validateNumber(state.number)){
+      showError('Número inválido. Insira no formato +5511999999999');
+    }else{
+      hideError();
+    }
+  });
+
+  // unlimited toggle
+  unlimitedCheckbox.addEventListener('change', (e)=>{
+    state.unlimited = e.target.checked;
+    saveState();
+    render();
+  });
+
+  // saved list actions
+  savedList.addEventListener('click', (e)=>{
+    const openBtn = e.target.closest('.open');
+    const delBtn = e.target.closest('.del');
+    if(openBtn){
+      const idx = parseInt(openBtn.dataset.index,10);
+      const realIndex = state.saved.length - 1 - idx;
+      const item = state.saved[realIndex];
+      if(item){
+        clickSound();
+        state.provider = item.provider;
+        state.number = item.number;
+        state.unlimited = item.unlimited;
+        saveState();
+        render();
+      }
+    }else if(delBtn){
+      const idx = parseInt(delBtn.dataset.index,10);
+      const realIndex = state.saved.length - 1 - idx;
+      state.saved.splice(realIndex,1);
+      saveState();
+      render();
+    }
+  });
+
+  // welcome / fullscreen handling
+  function goFullscreenIfPossible(){
+    const el = document.documentElement;
+    if(el.requestFullscreen) el.requestFullscreen().catch(()=>{});
+    else if(el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  }
+  enterBtn.addEventListener('click', ()=>{
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+    successTone();
+    welcome.classList.add('fade-out');
+    setTimeout(()=>{ welcome.classList.add('hidden'); appMain.classList.remove('hidden'); appMain.classList.add('fade-in'); render(); }, 520);
+    goFullscreenIfPossible();
+  });
+
+  // small blink animation for welcome text
+  (function startWelcomeBlink(){
+    let on = true;
+    setInterval(()=>{
+      welcomeBlink.style.opacity = on ? '1' : '0.18';
+      on = !on;
+    }, 650);
+  })();
+
+  // initial load
+  load();
+  </script>
+</body>
+</html>
